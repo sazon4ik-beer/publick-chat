@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>История ввода</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-2: #1e222b;
+    --border: #2a2f3a;
+    --text: #e7e9ee;
+    --muted: #8b93a7;
+    --accent: #4f8cff;
+    --ok: #3cb44b;
+    --scroll-track: #14171e;
+    --scroll-thumb: #2a2f3a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .spacer { flex: 1; }
+  .status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #666; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+  input.name {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 13px;
+    width: 190px;
+    outline: none;
+  }
+  input.name:focus { border-color: var(--accent); }
+
+  button {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+
+  /* Выбор цвета ника */
+  .color-picker { position: relative; }
+  .color-btn { display: inline-flex; align-items: center; gap: 8px; }
+  .swatch {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--border);
+    display: inline-block;
+  }
+  .palette {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 20;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .45);
+  }
+  .palette[hidden] { display: none; }
+  .sw {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 2px solid transparent;
+    padding: 0;
+    cursor: pointer;
+    background: var(--c);
+    outline: none;
+  }
+  .sw:hover { transform: scale(1.08); }
+  .sw.active { border-color: var(--text); }
+
+  /* Макет: история ввода — сверху по центру (70%), ввод и кнопка — снизу по центру */
+  main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    min-height: 0;
+    padding: 16px;
+  }
+  /* История ввода: вверху, по центру, 70% ширины и высоты */
+  .results {
+    order: 1;
+    width: 70%;
+    flex: 0 0 70%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  /* Ввод и кнопка «Отправить»: внизу, по центру */
+  .composer {
+    order: 2;
+    width: 70%;
+    flex: 0 0 auto;
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .composer #editor, .composer #send { width: 100%; }
+  .panel-title {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+    margin: 0 0 10px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .panel-title .count { color: var(--text); font-weight: 600; }
+
+  /* На узких экранах — почти на всю ширину */
+  @media (max-width: 720px) {
+    .results, .composer { width: 100%; }
+  }
+
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-bottom: 12px;
+    padding-right: 6px;
+
+    /* Кастомный скролл (Firefox) */
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  }
+  /* Кастомный скролл (Chrome / Edge / Safari) */
+  #messages::-webkit-scrollbar { width: 10px; }
+  #messages::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+    border-radius: 10px;
+  }
+  #messages::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border: 2px solid var(--scroll-track);
+    border-radius: 10px;
+  }
+  #messages::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+  .msg {
+    display: flex;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    animation: pop .15s ease;
+  }
+  @keyframes pop { from { transform: translateY(4px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .msg .who { font-weight: 600; white-space: nowrap; }
+  .msg .text { flex: 1; min-width: 0; word-break: break-word; }
+  .msg .time { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+  /* Строка ввода */
+  #editor {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    padding: 12px 14px;
+    font: 16px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace;
+    outline: none;
+  }
+  #editor:focus { border-color: var(--accent); }
+
+  .empty { color: var(--muted); padding: 8px 6px; font-size: 13px; }
+</style>
+</head>
+<body>
+  <header>
+    <input class="name" id="name" placeholder="Название устройства" maxlength="32">
+    <div class="color-picker">
+      <button class="color-btn" id="colorBtn" type="button" title="Цвет ника">
+        <span class="swatch" id="swatch"></span>Цвет
+      </button>
+      <div class="palette" id="palette" hidden></div>
+    </div>
+    <button id="clear">Очистить</button>
+    <div class="spacer"></div>
+    <span class="status"><span class="dot" id="dot"></span><span id="statusText">подключение…</span></span>
+  </header>
+
+  <main>
+    <section class="composer">
+      <h2 class="panel-title">Ввод</h2>
+      <input id="editor" type="text" placeholder="Напишите сообщение…" autocomplete="off">
+      <button id="send">Отправить</button>
+    </section>
+    <section class="results">
+      <h2 class="panel-title">История ввода <span class="count" id="msgCount">0</span></h2>
+      <div id="messages"><div class="empty">История пуста — напишите первое сообщение</div></div>
+    </section>
+  </main>
+
+<!--
+  НАСТРОЙКА:
+  1) Заполните две константы ниже данными из Supabase → Project Settings → API.
+  2) anon-ключ можно публиковать: доступ ограничивается правилами RLS в базе.
+-->
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+// ==== ЗАПОЛНИТЕ ЭТИ ДВЕ СТРОКИ ====
+const SUPABASE_URL = 'https://giqaufspnbbqyznxmlcx.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_4hN2xnbJyQBw-RGrnishfg_irkZCHW1';
+// ==================================
+
+const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const MAX_MESSAGES = 500;
+
+(function () {
+  const editor = document.getElementById('editor');
+  const messagesEl = document.getElementById('messages');
+  const msgCount = document.getElementById('msgCount');
+  const dot = document.getElementById('dot');
+  const statusText = document.getElementById('statusText');
+  const nameInput = document.getElementById('name');
+  const clearBtn = document.getElementById('clear');
+
+  let messages = [];            // вся история (свежие в конце)
+  let messageIds = new Set();   // защита от дублей
+  let clearEnabled = false;
+  clearBtn.style.display = 'none'; // покажем, если в базе задан пароль очистки
+
+  function setStatus(on, text) {
+    dot.classList.toggle('on', on);
+    statusText.textContent = text;
+  }
+
+  // Название устройства: храним последний введённый текст на этом устройстве.
+  const NAME_KEY = 'rt_device_name';
+  let name = localStorage.getItem(NAME_KEY);
+  if (!name) {
+    name = 'Устройство ' + Math.floor(100 + Math.random() * 900);
+    localStorage.setItem(NAME_KEY, name);
+  }
+  nameInput.value = name;
+  nameInput.addEventListener('input', () => {
+    name = nameInput.value.trim().slice(0, 32) || 'Гость';
+    localStorage.setItem(NAME_KEY, name);
+  });
+  nameInput.addEventListener('blur', () => { nameInput.value = name; });
+
+  // Цвет ника: храним последний выбранный цвет на этом устройстве.
+  const COLOR_KEY = 'rt_color';
+  const PALETTE = ['#e6194b', '#f58231', '#e6a700', '#3cb44b', '#008080', '#4363d8',
+                   '#911eb4', '#f032e6', '#ff7ab8', '#4f8cff', '#38bdf8', '#ffffff'];
+  let color = localStorage.getItem(COLOR_KEY) || '#4f8cff';
+
+  const paletteEl = document.getElementById('palette');
+  const swatchEl = document.getElementById('swatch');
+  const colorBtn = document.getElementById('colorBtn');
+
+  for (const c of PALETTE) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sw';
+    b.dataset.color = c;
+    b.style.setProperty('--c', c);
+    b.title = c;
+    b.addEventListener('click', () => {
+      color = c;
+      localStorage.setItem(COLOR_KEY, c);
+      applyColor();
+      paletteEl.hidden = true;
+    });
+    paletteEl.appendChild(b);
+  }
+
+  function applyColor() {
+    swatchEl.style.background = color;
+    for (const b of paletteEl.children) b.classList.toggle('active', b.dataset.color === color);
+  }
+  applyColor();
+
+  colorBtn.addEventListener('click', (e) => { e.stopPropagation(); paletteEl.hidden = !paletteEl.hidden; });
+  document.addEventListener('click', (e) => {
+    if (!paletteEl.hidden && !paletteEl.contains(e.target) && e.target !== colorBtn) paletteEl.hidden = true;
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') paletteEl.hidden = true; });
+
+  // --- Загрузка всей истории из базы ---
+  async function loadHistory() {
+    const { data, error } = await db
+      .from('messages')
+      .select('*')
+      .order('id', { ascending: false })
+      .limit(MAX_MESSAGES);
+    if (error) { setStatus(false, 'ошибка загрузки'); return; }
+    messages = (data || []).reverse(); // разворачиваем: свежие в конце
+    messageIds = new Set(messages.map(m => m.id));
+    renderAll();
+    scrollToBottom(true);
+  }
+  loadHistory();
+
+  // --- Показывать ли кнопку «Очистить» (задан ли пароль в базе) ---
+  (async () => {
+    const { data, error } = await db.rpc('clear_enabled');
+    if (!error && data === true) {
+      clearEnabled = true;
+      clearBtn.style.display = '';
+    }
+  })();
+
+  // --- Подписка на реальное время (INSERT) + сигнал очистки (broadcast) ---
+  let firstSubscribe = true;
+  const channel = db.channel('chat', { config: { broadcast: { self: false } } });
+
+  channel
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
+      const m = payload.new;
+      if (messageIds.has(m.id)) return; // своё же сообщение не дублируем
+      messageIds.add(m.id);
+      messages.push(m);
+      if (messages.length > MAX_MESSAGES) {
+        const removed = messages.shift();
+        messageIds.delete(removed.id);
+        renderAll();
+      } else {
+        appendMessage(m);
+        msgCount.textContent = String(messages.length);
+      }
+    })
+    .on('broadcast', { event: 'clear' }, () => {
+      messages = [];
+      messageIds = new Set();
+      renderAll();
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        setStatus(true, 'на связи');
+        if (firstSubscribe) firstSubscribe = false;
+        else loadHistory(); // после переподключения добираем пропущенное
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        setStatus(false, 'нет связи, переподключение…');
+      }
+    });
+
+  // --- Отправка ---
+  async function sendMessage() {
+    const text = editor.value.trim();
+    if (text === '') return;
+    editor.value = '';
+    const { error } = await db.from('messages').insert({
+      name: name || 'Гость',
+      color: color,
+      text: text.slice(0, 500),
+    });
+    if (error) {
+      editor.value = text; // вернём текст, чтобы не потерять
+      setStatus(false, 'ошибка отправки');
+    }
+  }
+
+  editor.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); sendMessage(); }
+  });
+  document.getElementById('send').addEventListener('click', () => { sendMessage(); editor.focus(); });
+
+  // --- Очистка (только с верным паролем, проверяется на сервере) ---
+  clearBtn.addEventListener('click', async () => {
+    const password = prompt('Пароль для очистки истории:');
+    if (password === null) return;
+    if (!confirm('Очистить всю историю у всех устройств?')) return;
+    const { error } = await db.rpc('clear_messages', { password_input: password });
+    if (error) { alert('Неверный пароль или ошибка очистки'); return; }
+    messages = [];
+    messageIds = new Set();
+    renderAll();
+    channel.send({ type: 'broadcast', event: 'clear', payload: {} });
+  });
+
+  // --- Отрисовка истории ---
+  function renderAll() {
+    msgCount.textContent = String(messages.length);
+    messagesEl.innerHTML = '';
+    if (!messages.length) {
+      messagesEl.innerHTML = '<div class="empty">История пуста — напишите первое сообщение</div>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const m of messages) frag.appendChild(buildMessage(m));
+    messagesEl.appendChild(frag);
+  }
+
+  function appendMessage(m) {
+    const empty = messagesEl.querySelector('.empty');
+    if (empty) empty.remove();
+
+    // Автоскролл, только если пользователь близко к низу (не мешаем читать историю).
+    const nearBottom = messagesEl.scrollTop + messagesEl.clientHeight >= messagesEl.scrollHeight - 40;
+    messagesEl.appendChild(buildMessage(m));
+    if (nearBottom) scrollToBottom();
+  }
+
+  function buildMessage(m) {
+    const row = document.createElement('div');
+    row.className = 'msg';
+
+    const who = document.createElement('div');
+    who.className = 'who';
+    who.style.color = m.color || color;
+    who.textContent = m.name || 'Гость';
+
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = m.text;
+
+    const time = document.createElement('div');
+    time.className = 'time';
+    time.textContent = new Date(m.created_at || m.time).toLocaleTimeString('ru-RU');
+
+    row.append(who, text, time);
+    return row;
+  }
+
+  function scrollToBottom(instant) {
+    if (instant) messagesEl.scrollTop = messagesEl.scrollHeight;
+    else messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+  }
+
+  window.addEventListener('beforeunload', () => { db.removeChannel(channel); });
+})();
+</script>
+</body>
+</html>
